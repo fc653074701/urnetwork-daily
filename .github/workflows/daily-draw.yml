@@ -36,6 +36,8 @@ jobs:
           MAX_ROUNDS: "999"
           MAX_MINUTES: "340"
           NOTIFY_AT_CST: "8"
+          GIST_ID: ${{ secrets.GIST_ID }}
+          GH_GIST_TOKEN: ${{ secrets.GH_GIST_TOKEN }}
         run: python draw_and_notify.py
       - name: Chain next job if not found
         if: steps.draw.outputs.status == 'notfound' && fromJSON(github.event.inputs.attempt || '1') < 3
