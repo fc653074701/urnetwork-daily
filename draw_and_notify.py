@@ -362,12 +362,95 @@ def merge_yamls(yamls):
     return "proxies:\n" + "\n".join(entries) + "\n"
 
 
+FAST_COUNTRIES = [("JP", "日本", "018bab1d-602c-3952-cc71-7573a687fe34"),
+                  ("KR", "韩国", "018bab1d-7a47-a10d-1f45-a2b4e6459a4a")]
+
+def _fast_yaml(proxy, info, label):
+    import re as _re
+    y = tool.flclash_yaml(proxy, info)
+    y = _re.sub(r'name: ".*?"',
+                f'name: "URnetwork{label}高速 · {info.get("city","")}"', y, count=1)
+    return y
+
+def check_existing_fast(key):
+    status, data = tool.api_get("/network/proxies", token=key)
+    clients = data.get("clients", []) if isinstance(data, dict) else []
+    if status != 200 or not clients:
+        return None
+    urls = _find_proxy_urls(clients[0])
+    url = urls.get("http_proxy_url")
+    if not url:
+        return None
+    ep = tool.parse_proxy_url(url, "http", _find_auth_token(clients[0]))
+    try:
+        info = tool.exit_info(ep)
+        code = info.get("countryCode")
+        label = dict((c, l) for c, l, _ in FAST_COUNTRIES).get(code)
+        if not label:
+            return None
+        st, _, _ = tool.fetch_via(ep, "https://www.google.com/generate_204")
+        if st != 204:
+            return None
+        info["_yaml"] = _fast_yaml(ep, info, label)
+        print(f"现有{label}高速节点仍可用，保留。")
+        return info
+    except Exception as e:
+        print(f"现有高速节点验证失败：{e}")
+        return None
+
+def draw_fast(key, max_minutes):
+    """日韩高速模式：不要求家宽，出口在日/韩、Google 通、测速>=1Mbps 即保留。"""
+    deadline = time.time() + max_minutes * 60
+    created = 0
+    while time.time() < deadline:
+        for code, label, loc_id in FAST_COUNTRIES:
+            st, data = tool.api_post("/network/find-providers2",
+                {"specs": [{"location_id": loc_id}], "count": 100})
+            provs = data.get("providers", []) if isinstance(data, dict) else []
+            provs.sort(key=lambda p: -(p.get("estimated_bytes_per_second", 0) or 0))
+            print(f"{label} providers {len(provs)}")
+            for p in provs:
+                if time.time() >= deadline:
+                    break
+                if created and created % 5 == 0:
+                    print("已建 5 个，等待 65 秒避开上限…")
+                    time.sleep(65)
+                body = {"proxy_config": {"initial_device_state": {"location":
+                    {"connect_location_id": {"client_id": p["client_id"]}}}}}
+                st, data = tool.api_post("/network/auth-client", body, token=key)
+                res = (data or {}).get("proxy_config_result", {}) or {}
+                cid = res.get("client_id") or (data or {}).get("client_id")
+                token = res.get("auth_token", "")
+                if st != 200 or not token:
+                    print(f"{label} 创建失败 {st} {str(data)[:150]}")
+                    if "limit" in str(data).lower():
+                        time.sleep(65)
+                    continue
+                created += 1
+                proxy = tool.parse_proxy_url(res.get("http_proxy_url", ""), "http", token)
+                try:
+                    info = tool.exit_info(proxy)
+                    gst, _, gdt = tool.fetch_via(proxy, "https://www.google.com/generate_204")
+                    sst, sbody, sdt = tool.fetch_via(proxy, "https://speed.cloudflare.com/__down?bytes=1000000")
+                    mbps = len(sbody) * 8 / sdt / 1e6 if sdt else 0
+                    print(f"{label} {info.get('country')} {info.get('city')} {info.get('isp')} "
+                          f"hosting={info.get('hosting')} google={gst} {gdt:.2f}s speed={mbps:.1f}Mbps")
+                    if info.get("countryCode") == code and gst == 204 and mbps >= 1:
+                        return info, _fast_yaml(proxy, info, label)
+                except Exception as e:
+                    print(f"{label} 验证失败：{str(e)[:150]}")
+                tool.api_post("/network/remove-client", {"client_id": cid}, token=key)
+        print("本轮日韩未抽中，休息 60 秒再试…")
+        time.sleep(60)
+    return None
+
+
 def account_keys():
     keys = []
-    for suffix in ["", "_2", "_3", "_4", "_5", "_6", "_7"]:
+    for suffix in ["", "_2", "_3", "_4", "_5", "_6", "_7", "_8"]:
         k = os.environ.get("URNETWORK_API_KEY" + suffix, "").strip()
         if k:
-            keys.append(k)
+            keys.append((suffix, k))
     return keys
 
 
@@ -395,13 +478,24 @@ def main():
     start_interim_notifier()
     deadline = time.time() + max_minutes * 60
     collected = []  # (info, yaml)
-    for idx, key in enumerate(keys, 1):
+    for idx, (suffix, key) in enumerate(keys, 1):
         print(f"===== 账号 {idx}/{len(keys)} =====")
         global FALLBACKS
         FALLBACKS = []
         status, _ = tool.api_get("/network/proxies", token=key)
         if status in (401, 403):
             print(f"账号 {idx} API key 无效（HTTP {status}），跳过。")
+            continue
+        if suffix == "_8":
+            info = check_existing_fast(key)
+            if info and info.get("_yaml"):
+                collected.append((info, info["_yaml"]))
+                continue
+            remaining_min = max(5, int((deadline - time.time()) / 60))
+            per_account_min = max(5, remaining_min // max(1, len(keys) - idx + 1))
+            fb = draw_fast(key, per_account_min)
+            if fb:
+                collected.append(fb)
             continue
         info = check_existing(key) if os.environ.get("KEEP_IF_OK", "1") == "1" else None
         if info and info.get("_yaml"):
