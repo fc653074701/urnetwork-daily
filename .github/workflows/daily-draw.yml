@@ -39,6 +39,9 @@ jobs:
           URNETWORK_API_KEY_5: ${{ secrets.URNETWORK_API_KEY_5 }}
           URNETWORK_API_KEY_6: ${{ secrets.URNETWORK_API_KEY_6 }}
           DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
+          GIST_ID: ${{ secrets.GIST_ID }}
+          GH_GIST_TOKEN: ${{ secrets.GH_GIST_TOKEN }}
+          RELAY_PROXY_YAML: ${{ secrets.RELAY_PROXY_YAML }}
           SEND_CONFIG: "1"
           MAX_ROUNDS: "999"
           MAX_MINUTES: "340"
