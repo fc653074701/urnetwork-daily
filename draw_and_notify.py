@@ -27,18 +27,35 @@ def masked_print(*args):
     print(text)
 
 
-def dingtalk(text):
+def dingtalk(text, title="URnetwork 节点通知"):
     hook = os.environ.get("DINGTALK_WEBHOOK", "").strip()
     if not hook:
         print("未配置 DINGTALK_WEBHOOK，跳过通知")
         return
+    payload = {"msgtype": "markdown",
+               "markdown": {"title": title, "text": text}}
     req = urllib.request.Request(
         hook,
-        data=json.dumps({"msgtype": "text", "text": {"content": text}}).encode(),
+        data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
         method="POST")
     with urllib.request.urlopen(req, timeout=20) as r:
         print("钉钉返回：", r.read().decode()[:200])
+
+
+def node_message(heading, info, extra_lines=None, yaml_text=""):
+    lines = [f"## {heading}", "",
+             f"- **出口**：{info.get('query')} / {info.get('city')}, {info.get('regionName')}",
+             f"- **ISP**：{info.get('isp')} / {info.get('as')}"]
+    if extra_lines:
+        lines += extra_lines
+    url = subscription_url()
+    if url:
+        lines += ["", f"**FlClash 固定订阅**（内容已自动更新，刷新即可）：",
+                  f"[{url}]({url})"]
+    if yaml_text:
+        lines += ["", "**FlClash 配置**：", "```yaml", yaml_text.strip(), "```"]
+    return "\n".join(lines)
 
 
 
@@ -287,8 +304,7 @@ def subscription_url():
 
 
 def sub_line():
-    url = subscription_url()
-    return f"\nFlClash 固定订阅地址（内容已自动更新，刷新订阅即可）：\n{url}" if url else ""
+    return ""
 
 def main():
     key = os.environ.get("URNETWORK_API_KEY", "").strip()
@@ -301,10 +317,9 @@ def main():
         if info:
             if info.get("_yaml"):
                 update_gist(info["_yaml"])
-            dingtalk("【URnetwork】现有节点仍可用 ✅ 保持不变\n"
-                     f"出口：{info.get('query')} / {info.get('city')}, {info.get('regionName')}\n"
-                     f"ISP：{info.get('isp')} / {info.get('as')}" + sub_line() +
-                     "\nFlClash 配置（粘贴到 proxies: 下）：\n" + info.get("_yaml", ""))
+            dingtalk(node_message("✅ 现有节点仍可用，保持不变", info,
+                                  yaml_text=info.get("_yaml", "")),
+                     title="URnetwork 现有节点可用")
             return 0
     max_rounds = int(os.environ.get("MAX_ROUNDS", "999"))
     max_minutes = int(os.environ.get("MAX_MINUTES", "340"))
@@ -316,31 +331,27 @@ def main():
             update_gist(fb[1])
         if fb:
             info, yaml_text = fb
-            dingtalk("【URnetwork】兜底节点已建好，先将就用（不是干净家宽，"
-                     "重要账号别用）：\n"
-                     f"出口：{info.get('query')} / {info.get('city')}, {info.get('regionName')} / "
-                     f"{info.get('isp')}（proxy={str(info.get('proxy')).lower()}, "
-                     f"hosting={str(info.get('hosting')).lower()}）" + sub_line() +
-                     "\nFlClash 配置（粘贴到 proxies: 下）：\n" + yaml_text +
-                     "\n干净家宽今晚 0:10 会继续自动抽。")
+            dingtalk(node_message(
+                "⚠️ 兜底节点已建好，先将就用", info,
+                extra_lines=[
+                    f"- **检测**：proxy={str(info.get('proxy')).lower()}，"
+                    f"hosting={str(info.get('hosting')).lower()}（非干净家宽，重要账号别用）",
+                    "- 干净家宽今晚 0:10 继续自动抽"],
+                yaml_text=yaml_text),
+                title="URnetwork 兜底节点")
         else:
             dingtalk("【URnetwork】暂时连可用兜底节点都没建起来，今晚 0:10 继续自动抽。")
         write_status("fallback")
         return 0
     if result:
         info = result["info"]
-        lines = [
-            f"【URnetwork】节点已抽中 ✅（第 {rounds} 轮）",
-            f"出口：{info.get('query')} / {info.get('city')}, {info.get('regionName')}",
-            f"ISP：{info.get('isp')} / {info.get('as')}",
-            "验证：proxy=false、hosting=false、二次IP不变、Google/x.com 通、测速正常",
-        ]
         update_gist(result["yaml"])
-        lines.append("FlClash 固定订阅地址（内容已自动更新，刷新订阅即可）：")
-        lines.append(subscription_url())
-        lines.append("FlClash 配置（粘贴到 proxies: 下）：")
-        lines.append(result["yaml"])
-        dingtalk("\n".join(lines))
+        dingtalk(node_message(
+            f"✅ 干净家宽节点已抽中（第 {rounds} 轮）", info,
+            extra_lines=["- **验证**：proxy=false、hosting=false、二次 IP 不变、"
+                         "Google / x.com 通、测速正常"],
+            yaml_text=result["yaml"]),
+            title="URnetwork 节点已抽中")
         with open("node.flclash.yaml", "w", encoding="utf-8") as f:
             f.write(result["yaml"])
         write_status("success")
