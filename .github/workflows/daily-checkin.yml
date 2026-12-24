@@ -1,0 +1,33 @@
+name: Telegram daily checkin
+
+on:
+  schedule:
+    # 00:10 Asia/Shanghai (16:10 UTC) - primary run
+    - cron: "10 16 * * *"
+    # 08:10 Asia/Shanghai (00:10 UTC) - retry in case the bot resets later;
+    # already-signed is silent, so this never double-notifies.
+    - cron: "10 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q telethon
+      - name: Check in
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
+          FINAL: ${{ (github.event.schedule == '10 0 * * *' || github.event_name == 'workflow_dispatch') && '1' || '0' }}
+          FORCE_NOTIFY: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+        run: python checkin.py
