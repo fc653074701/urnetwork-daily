@@ -399,6 +399,10 @@ def main():
         print(f"===== 账号 {idx}/{len(keys)} =====")
         global FALLBACKS
         FALLBACKS = []
+        status, _ = tool.api_get("/network/proxies", token=key)
+        if status in (401, 403):
+            print(f"账号 {idx} API key 无效（HTTP {status}），跳过。")
+            continue
         info = check_existing(key) if os.environ.get("KEEP_IF_OK", "1") == "1" else None
         if info and info.get("_yaml"):
             collected.append((info, info["_yaml"]))
