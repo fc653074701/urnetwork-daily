@@ -79,6 +79,7 @@ def check_existing(key):
                 for name, ok, detail in v["checks"]:
                     print(f"{'✓' if ok else '✗'} {name}：{detail}")
                 if v["ok"]:
+                    v["info"]["_yaml"] = tool.flclash_yaml(ep, v["info"])
                     return v["info"]
                 info = v.get("info") or {}
                 if info.get("proxy") or info.get("hosting"):
@@ -284,9 +285,12 @@ def main():
     if os.environ.get("KEEP_IF_OK", "1") == "1":
         info = check_existing(key)
         if info:
+            if info.get("_yaml"):
+                update_gist(info["_yaml"])
             dingtalk("【URnetwork】现有节点仍可用 ✅ 保持不变\n"
                      f"出口：{info.get('query')} / {info.get('city')}, {info.get('regionName')}\n"
-                     f"ISP：{info.get('isp')} / {info.get('as')}" + sub_line())
+                     f"ISP：{info.get('isp')} / {info.get('as')}" + sub_line() +
+                     "\nFlClash 配置（粘贴到 proxies: 下）：\n" + info.get("_yaml", ""))
             return 0
     max_rounds = int(os.environ.get("MAX_ROUNDS", "999"))
     max_minutes = int(os.environ.get("MAX_MINUTES", "340"))

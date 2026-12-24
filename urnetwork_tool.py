@@ -319,8 +319,8 @@ def flclash_yaml(proxy, info):
             f"    username: \"{proxy.get('user','')}\"\n"
             f"    password: \"{proxy.get('password','')}\"\n"
             f"    tls: {tls}\n"
-            f"    sni: \"{proxy['host']}\"\n"
-            f"    udp: false\n")
+            + (f"    sni: \"{proxy['host']}\"\n" if tls == "true" else "")
+            + f"    udp: false\n")
 
 
 # ---------- 抽取主流程 ----------
