@@ -365,7 +365,7 @@ def flclash_yaml(proxy, info):
             f"    server: \"{proxy['host']}\"\n"
             f"    port: {proxy['port']}\n"
             f"    username: \"{proxy.get('user','')}\"\n"
-            f"    password: \"{proxy.get('password','')}\"\n"
+            f"    password: \"{proxy.get('password') or proxy.get('user','')}\"\n"
             f"    tls: {tls}\n"
             + (f"    sni: \"{proxy['host']}\"\n" if tls == "true" else "")
             + f"    udp: false\n")
