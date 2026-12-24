@@ -362,11 +362,11 @@ def merge_yamls(yamls):
     return "proxies:\n" + "\n".join(entries) + "\n"
 
 
-FAST_COUNTRIES = [("JP", "日本", "018bab1d-602c-3952-cc71-7573a687fe34"),
-                  ("KR", "韩国", "018bab1d-7a47-a10d-1f45-a2b4e6459a4a"),
-                  ("HK", "香港", "018bab1d-7f43-4aa4-662e-fc393d0546a6"),
-                  ("SG", "新加坡", "018bab1d-72ce-3373-16b8-99bb0c4a4fea"),
-                  ("TW", "台湾", "018bab1d-5794-57ff-bc30-f35d2b9b5df3")]
+FAST_COUNTRIES = [("Japan", "日本", "018bab1d-602c-3952-cc71-7573a687fe34"),
+                  ("South Korea", "韩国", "018bab1d-7a47-a10d-1f45-a2b4e6459a4a"),
+                  ("Hong Kong", "香港", "018bab1d-7f43-4aa4-662e-fc393d0546a6"),
+                  ("Singapore", "新加坡", "018bab1d-72ce-3373-16b8-99bb0c4a4fea"),
+                  ("Taiwan", "台湾", "018bab1d-5794-57ff-bc30-f35d2b9b5df3")]
 
 def _fast_yaml(proxy, info, label):
     import re as _re
@@ -388,7 +388,7 @@ def check_existing_fast(key):
     try:
         info = tool.exit_info(ep)
         code = info.get("countryCode")
-        label = dict((c, l) for c, l, _ in FAST_COUNTRIES).get(code)
+        label = dict((c, l) for c, l, _ in FAST_COUNTRIES).get(info.get("country"))
         if not label:
             return None
         st, _, _ = tool.fetch_via(ep, "https://www.google.com/generate_204")
@@ -438,7 +438,7 @@ def draw_fast(key, max_minutes):
                     mbps = len(sbody) * 8 / sdt / 1e6 if sdt else 0
                     print(f"{label} {info.get('country')} {info.get('city')} {info.get('isp')} "
                           f"hosting={info.get('hosting')} google={gst} {gdt:.2f}s speed={mbps:.1f}Mbps")
-                    if info.get("countryCode") == code and gst == 204 and mbps >= 1:
+                    if info.get("country") == code and gst == 204 and mbps >= 1:
                         return info, _fast_yaml(proxy, info, label)
                 except Exception as e:
                     print(f"{label} 验证失败：{str(e)[:150]}")
