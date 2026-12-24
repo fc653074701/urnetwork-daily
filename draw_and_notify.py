@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""GitHub Actions 无头版：循环抽取直到抽中干净家宽，结果发钉钉。
+环境变量（放 GitHub Secrets）：
+  URNETWORK_API_KEY   urn_ 开头的长效 key
+  DINGTALK_WEBHOOK    钉钉机器人 webhook 完整地址
+  SEND_CONFIG         可选，=1 时把 FlClash 配置也发到钉钉（默认不发）
+  MAX_ROUNDS          可选，最多抽几轮，默认 999（实际由时间上限控制）
+  MAX_MINUTES         可选，最长跑多少分钟，默认 340（约 5.8 小时）
+  NOTIFY_AT_CST       可选，北京时间几点没结果先发钉钉告知，默认 8
+"""
+import json
+import os
+import sys
+import time
+import re
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import urnetwork_tool as tool
+
+
+def masked_print(*args):
+    """日志打码出口 IP，避免结果外泄。"""
+    text = " ".join(str(a) for a in args)
+    text = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "***.***.***.***", text)
+    print(text)
+
+
+def dingtalk(text):
+    hook = os.environ.get("DINGTALK_WEBHOOK", "").strip()
+    if not hook:
+        print("未配置 DINGTALK_WEBHOOK，跳过通知")
+        return
+    req = urllib.request.Request(
+        hook,
+        data=json.dumps({"msgtype": "text", "text": {"content": text}}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=20) as r:
+        print("钉钉返回：", r.read().decode()[:200])
+
+
+
+def _find_proxy_urls(obj):
+    """在 /network/proxies 返回里递归找 https/http proxy url。"""
+    found = {}
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in ("https_proxy_url", "http_proxy_url") and v:
+                found[k] = v
+            else:
+                found.update(_find_proxy_urls(v))
+    elif isinstance(obj, list):
+        for item in obj:
+            found.update(_find_proxy_urls(item))
+    return found
+
+
+def check_existing(key):
+    """验证现有节点是否仍干净可用；可用返回 info，否则 None。"""
+    status, data = tool.api_get("/network/proxies", token=key)
+    clients = data.get("clients", []) if isinstance(data, dict) else []
+    if status != 200 or not clients:
+        print("无现有节点，需要抽取。")
+        return None
+    urls = _find_proxy_urls(clients[0])
+    for key_name, kind in (("https_proxy_url", "https"), ("http_proxy_url", "http")):
+        url = urls.get(key_name)
+        if not url:
+            continue
+        from urllib.parse import urlparse, unquote
+        u = urlparse(url)
+        ep = {"kind": kind, "host": u.hostname, "port": u.port,
+              "user": unquote(u.username or ""), "password": unquote(u.password or "")}
+        try:
+            v = tool.verify_node(ep, masked_print)
+            for name, ok, detail in v["checks"]:
+                print(f"{'✓' if ok else '✗'} {name}：{detail}")
+            if v["ok"]:
+                return v["info"]
+            print("现有节点已不干净或不可用，将重抽。")
+            return None
+        except Exception as e:
+            print(f"现有节点验证失败：{e}，将重抽。")
+            return None
+    print("现有节点无可用代理地址，将重抽。")
+    return None
+
+FALLBACKS = []
+FALLBACK_DUE = False
+
+
+def fallback_text(limit=3):
+    """挑最好的几个可用但不干净的节点，生成兜底配置文本。"""
+    seen, items = set(), []
+    def score(f):
+        info = f["info"]
+        s = 0
+        if not info.get("proxy"): s += 2
+        if not info.get("hosting"): s += 2
+        return s
+    for f in sorted(FALLBACKS, key=score, reverse=True):
+        ip = f["info"].get("query")
+        if ip in seen:
+            continue
+        seen.add(ip)
+        items.append(f)
+        if len(items) >= limit:
+            break
+    if not items:
+        return "目前连可用的兜底节点都还没有，正在继续抽。"
+    lines = [f"先给你 {len(items)} 个可用兜底节点将就用（注意：不是干净家宽，"
+             "多为机房出口，注册重要账号别用）："]
+    for f in items:
+        info = f["info"]
+        lines.append(f"- {info.get('query')} / {info.get('city')}, {info.get('regionName')} / "
+                     f"{info.get('isp')}（proxy={str(info.get('proxy')).lower()}, "
+                     f"hosting={str(info.get('hosting')).lower()}）")
+        if f["proxy"]["kind"] != "socks5":
+            lines.append(tool.flclash_yaml(f["proxy"], info).replace(
+                "URnetwork-US-", "URnetwork-Fallback-", 1))
+    return "\n".join(lines)
+
+
+
+def recreate_best_fallback(key):
+    """把最好的兜底 provider 重新建活（保持不删），返回 (info, yaml) 或 None。"""
+    if not FALLBACKS:
+        return None
+    def score(f):
+        info = f["info"]
+        return (0 if info.get("proxy") else 2) + (0 if info.get("hosting") else 2)
+    best = sorted(FALLBACKS, key=score, reverse=True)[0]
+    tool.clear_existing_proxies(key, masked_print)
+    body = {"proxy_config": {"initial_device_state": {
+        "location": {"connect_location_id": {"client_id": best["provider_id"]}}}}}
+    status, data = tool.api_post("/network/auth-client", body, token=key)
+    result = data.get("proxy_config_result", {}) or {}
+    token = result.get("auth_token", "")
+    if status != 200 or not token:
+        print(f"兜底节点重建失败 HTTP {status}")
+        return None
+    from urllib.parse import urlparse, unquote
+    for key_name, kind in (("https_proxy_url", "https"), ("http_proxy_url", "http")):
+        url = result.get(key_name) or ""
+        if not url:
+            continue
+        u = urlparse(url)
+        ep = {"kind": kind, "host": u.hostname, "port": u.port,
+              "user": unquote(u.username or token), "password": unquote(u.password or "")}
+        try:
+            time.sleep(3)
+            info = tool.exit_info(ep)
+            yaml_text = tool.flclash_yaml(ep, info).replace(
+                "URnetwork-US-", "URnetwork-Fallback-", 1)
+            return info, yaml_text
+        except Exception as e:
+            print(f"兜底节点验证失败：{e}")
+    return None
+
+def run_until_success(key, max_rounds, max_minutes):
+    """一轮没中自动下一轮，跨轮排除已试 provider，直到抽中或达到上限。"""
+    exclude_ids = set()
+    deadline = time.time() + max_minutes * 60
+    for rnd in range(1, max_rounds + 1):
+        if time.time() > deadline:
+            print(f"已达时间上限 {max_minutes} 分钟，停止。")
+            break
+        print(f"===== 第 {rnd}/{max_rounds} 轮（已排除试过的 {len(exclude_ids)} 个）=====")
+        result_box = {}
+        tool.draw(key, masked_print, lambda r: result_box.update(r or {}),
+                  exclude_ids=exclude_ids, fallback_list=FALLBACKS)
+        if result_box:
+            return result_box, rnd
+        if FALLBACK_DUE:
+            print("已到兜底时间，停止抽取，建兜底节点。")
+            return "fallback", rnd
+        if rnd < max_rounds:
+            print("本轮未中，休息 60 秒后继续下一轮…")
+            time.sleep(60)
+    return None, max_rounds
+
+
+def start_interim_notifier():
+    """北京时间 NOTIFY_AT_CST 点时若还没出结果，先发钉钉告知并继续抽。"""
+    import threading
+    from datetime import datetime, timedelta, timezone
+    hour = int(os.environ.get("NOTIFY_AT_CST", "8"))
+    cst = timezone(timedelta(hours=8))
+    now = datetime.now(cst)
+    target = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+    if target <= now:
+        return
+    delay = (target - now).total_seconds()
+    def notify():
+        global FALLBACK_DUE
+        FALLBACK_DUE = True
+        dingtalk(f"【URnetwork】到 {hour}:00 暂时还没有抽中干净家宽。"
+                 "本轮结束后我会把最好的可用兜底节点建好发你先用，"
+                 "干净家宽明晚继续抽。")
+    threading.Timer(delay, notify).start()
+    print(f"已设定 {hour}:00 北京时间未出结果先行告知（{delay/60:.0f} 分钟后）。")
+
+
+def write_status(status):
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(f"status={status}\n")
+
+
+def main():
+    key = os.environ.get("URNETWORK_API_KEY", "").strip()
+    if not key:
+        print("缺 URNETWORK_API_KEY")
+        dingtalk("【URnetwork】抽取失败：未配置 URNETWORK_API_KEY")
+        return 1
+    if os.environ.get("KEEP_IF_OK", "1") == "1":
+        info = check_existing(key)
+        if info:
+            dingtalk("【URnetwork】现有节点仍可用 ✅ 保持不变\n"
+                     f"出口：{info.get('query')} / {info.get('city')}, {info.get('regionName')}\n"
+                     f"ISP：{info.get('isp')} / {info.get('as')}")
+            return 0
+    max_rounds = int(os.environ.get("MAX_ROUNDS", "999"))
+    max_minutes = int(os.environ.get("MAX_MINUTES", "340"))
+    start_interim_notifier()
+    result, rounds = run_until_success(key, max_rounds, max_minutes)
+    if result == "fallback":
+        fb = recreate_best_fallback(key)
+        if fb:
+            info, yaml_text = fb
+            dingtalk("【URnetwork】兜底节点已建好，先将就用（不是干净家宽，"
+                     "重要账号别用）：\n"
+                     f"出口：{info.get('query')} / {info.get('city')}, {info.get('regionName')} / "
+                     f"{info.get('isp')}（proxy={str(info.get('proxy')).lower()}, "
+                     f"hosting={str(info.get('hosting')).lower()}）\n" + yaml_text +
+                     "\n干净家宽今晚 0:10 会继续自动抽。")
+        else:
+            dingtalk("【URnetwork】暂时连可用兜底节点都没建起来，今晚 0:10 继续自动抽。")
+        write_status("fallback")
+        return 0
+    if result:
+        info = result["info"]
+        lines = [
+            f"【URnetwork】节点已抽中 ✅（第 {rounds} 轮）",
+            f"出口：{info.get('query')} / {info.get('city')}, {info.get('regionName')}",
+            f"ISP：{info.get('isp')} / {info.get('as')}",
+            "验证：proxy=false、hosting=false、二次IP不变、Google/x.com 通、测速正常",
+        ]
+        if os.environ.get("SEND_CONFIG") == "1":
+            lines.append("FlClash 配置（粘贴到 proxies: 下）：")
+            lines.append(result["yaml"])
+        else:
+            lines.append("配置在本次 Actions 运行的 artifact 里下载（node-config）。")
+        dingtalk("\n".join(lines))
+        with open("node.flclash.yaml", "w", encoding="utf-8") as f:
+            f.write(result["yaml"])
+        write_status("success")
+        return 0
+    dingtalk("【URnetwork】本 job 已跑满时长仍未抽中，将自动触发下一个 job 继续抽，"
+             "不用你操作。")
+    write_status("notfound")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
