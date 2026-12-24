@@ -308,6 +308,24 @@ def verify_node(proxy, log):
     return {"ok": ok, "info": info1, "checks": checks}
 
 
+
+def parse_proxy_url(url, kind, fallback_token=""):
+    """解析 proxy url。HTTPS 代理 token 在主机名子域里，用户名为空时取子域。"""
+    from urllib.parse import urlparse, unquote
+    u = urlparse(url)
+    user = unquote(u.username or "")
+    host = u.hostname or ""
+    if not user:
+        # token.host 形式：第一段是 token
+        parts = host.split(".")
+        if len(parts) > 2 and len(parts[0]) >= 20:
+            user = parts[0]
+    if not user:
+        user = fallback_token
+    return {"kind": kind, "host": host, "port": u.port,
+            "user": user, "password": unquote(u.password or "")}
+
+
 def flclash_yaml(proxy, info):
     name = f"URnetwork-US-{info.get('city','US')}-{info.get('isp','Clean')}-Clean"
     tls = "true" if proxy["kind"] == "https" else "false"
@@ -425,14 +443,10 @@ def draw(api_key, log, on_result, exclude_ids=None, fallback_list=None):
         # 先试 SOCKS（本地直连也许通），再 HTTPS，最后 HTTP
         endpoints.append({"kind": "socks5", "host": "crisp.bringyour.com", "port": 7117,
                           "user": token, "password": "x"})
-        for key, kind in (("http_proxy_url", "http"), ("https_proxy_url", "https")):
+        for key, kind in (("https_proxy_url", "https"), ("http_proxy_url", "http")):
             url = result.get(key) or ""
             if url:
-                from urllib.parse import urlparse, unquote
-                u = urlparse(url)
-                endpoints.append({"kind": kind, "host": u.hostname, "port": u.port,
-                                  "user": unquote(u.username or token),
-                                  "password": unquote(u.password or "")})
+                endpoints.append(parse_proxy_url(url, kind, token))
         won = None
         for ep in endpoints:
             try:

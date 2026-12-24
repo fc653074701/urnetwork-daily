@@ -57,6 +57,23 @@ def _find_proxy_urls(obj):
     return found
 
 
+
+def _find_auth_token(obj):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == "auth_token" and v:
+                return v
+            r = _find_auth_token(v)
+            if r:
+                return r
+    elif isinstance(obj, list):
+        for item in obj:
+            r = _find_auth_token(item)
+            if r:
+                return r
+    return ""
+
+
 def check_existing(key):
     """验证现有节点是否仍干净可用；可用返回 info，否则 None。"""
     status, data = tool.api_get("/network/proxies", token=key)
@@ -65,14 +82,11 @@ def check_existing(key):
         print("无现有节点，需要抽取。")
         return None
     urls = _find_proxy_urls(clients[0])
-    for key_name, kind in (("http_proxy_url", "http"), ("https_proxy_url", "https")):
+    for key_name, kind in (("https_proxy_url", "https"), ("http_proxy_url", "http")):
         url = urls.get(key_name)
         if not url:
             continue
-        from urllib.parse import urlparse, unquote
-        u = urlparse(url)
-        ep = {"kind": kind, "host": u.hostname, "port": u.port,
-              "user": unquote(u.username or ""), "password": unquote(u.password or "")}
+        ep = tool.parse_proxy_url(url, kind, _find_auth_token(clients[0]))
         for attempt in range(1, 4):
             try:
                 v = tool.verify_node(ep, masked_print)
