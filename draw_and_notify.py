@@ -49,6 +49,10 @@ def node_message(heading, info, extra_lines=None, yaml_text=""):
              f"- **ISP**：{info.get('isp')} / {info.get('as')}"]
     if extra_lines:
         lines += extra_lines
+    if info.get("_scamalytics"):
+        lines.append(f"- **Scamalytics**：{info['_scamalytics']}")
+    if info.get("query"):
+        lines.append(f"- **ping0 复核**：https://ping0.cc/ip/{info['query']}")
     url = subscription_url()
     if url:
         lines += ["", f"**FlClash 固定订阅**（内容已自动更新，刷新即可）：",
@@ -374,8 +378,7 @@ def main():
             f"✅ 干净家宽节点已抽中（第 {rounds} 轮）", info,
             extra_lines=["- **验证**：proxy=false、hosting=false、mobile=false、二次 IP 不变、"
                          "Google / x.com 通、测速正常",
-                         f"- **Scamalytics**：{info.get('_scamalytics', '已查')}",
-                         f"- **ping0 复核**：https://ping0.cc/ip/{info.get('query')}"],
+],
             yaml_text=result["yaml"]),
             title="URnetwork 节点已抽中")
         with open("node.flclash.yaml", "w", encoding="utf-8") as f:
