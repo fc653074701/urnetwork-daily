@@ -254,6 +254,20 @@ def update_gist(node_yaml):
     except Exception as e:
         print(f"订阅 Gist 更新失败：{e}")
 
+
+def subscription_url():
+    """固定 FlClash 订阅地址（Secret Gist raw）。"""
+    gist_id = os.environ.get("GIST_ID", "").strip()
+    owner = os.environ.get("GITHUB_REPOSITORY_OWNER", "fc653074701").strip()
+    if not gist_id:
+        return ""
+    return f"https://gist.githubusercontent.com/{owner}/{gist_id}/raw/urnetwork.yaml"
+
+
+def sub_line():
+    url = subscription_url()
+    return f"\nFlClash 固定订阅地址（内容已自动更新，刷新订阅即可）：\n{url}" if url else ""
+
 def main():
     key = os.environ.get("URNETWORK_API_KEY", "").strip()
     if not key:
@@ -265,7 +279,7 @@ def main():
         if info:
             dingtalk("【URnetwork】现有节点仍可用 ✅ 保持不变\n"
                      f"出口：{info.get('query')} / {info.get('city')}, {info.get('regionName')}\n"
-                     f"ISP：{info.get('isp')} / {info.get('as')}")
+                     f"ISP：{info.get('isp')} / {info.get('as')}" + sub_line())
             return 0
     max_rounds = int(os.environ.get("MAX_ROUNDS", "999"))
     max_minutes = int(os.environ.get("MAX_MINUTES", "340"))
@@ -274,17 +288,17 @@ def main():
     if result == "fallback":
         fb = recreate_best_fallback(key)
         if fb:
+            update_gist(fb[1])
+        if fb:
             info, yaml_text = fb
             dingtalk("【URnetwork】兜底节点已建好，先将就用（不是干净家宽，"
                      "重要账号别用）：\n"
                      f"出口：{info.get('query')} / {info.get('city')}, {info.get('regionName')} / "
                      f"{info.get('isp')}（proxy={str(info.get('proxy')).lower()}, "
-                     f"hosting={str(info.get('hosting')).lower()}）\n" + yaml_text +
+                     f"hosting={str(info.get('hosting')).lower()}）" + sub_line() +
                      "\n干净家宽今晚 0:10 会继续自动抽。")
         else:
             dingtalk("【URnetwork】暂时连可用兜底节点都没建起来，今晚 0:10 继续自动抽。")
-        if fb:
-            update_gist(fb[1])
         write_status("fallback")
         return 0
     if result:
@@ -295,15 +309,12 @@ def main():
             f"ISP：{info.get('isp')} / {info.get('as')}",
             "验证：proxy=false、hosting=false、二次IP不变、Google/x.com 通、测速正常",
         ]
-        if os.environ.get("SEND_CONFIG") == "1":
-            lines.append("FlClash 配置（粘贴到 proxies: 下）：")
-            lines.append(result["yaml"])
-        else:
-            lines.append("配置在本次 Actions 运行的 artifact 里下载（node-config）。")
+        update_gist(result["yaml"])
+        lines.append("FlClash 固定订阅地址（内容已自动更新，刷新订阅即可）：")
+        lines.append(subscription_url())
         dingtalk("\n".join(lines))
         with open("node.flclash.yaml", "w", encoding="utf-8") as f:
             f.write(result["yaml"])
-        update_gist(result["yaml"])
         write_status("success")
         return 0
     dingtalk("【URnetwork】本 job 已跑满时长仍未抽中，将自动触发下一个 job 继续抽，"
