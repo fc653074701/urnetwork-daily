@@ -425,7 +425,7 @@ def draw(api_key, log, on_result, exclude_ids=None, fallback_list=None):
         # 先试 SOCKS（本地直连也许通），再 HTTPS，最后 HTTP
         endpoints.append({"kind": "socks5", "host": "crisp.bringyour.com", "port": 7117,
                           "user": token, "password": "x"})
-        for key, kind in (("https_proxy_url", "https"), ("http_proxy_url", "http")):
+        for key, kind in (("http_proxy_url", "http"), ("https_proxy_url", "https")):
             url = result.get(key) or ""
             if url:
                 from urllib.parse import urlparse, unquote

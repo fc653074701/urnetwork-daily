@@ -65,7 +65,7 @@ def check_existing(key):
         print("无现有节点，需要抽取。")
         return None
     urls = _find_proxy_urls(clients[0])
-    for key_name, kind in (("https_proxy_url", "https"), ("http_proxy_url", "http")):
+    for key_name, kind in (("http_proxy_url", "http"), ("https_proxy_url", "https")):
         url = urls.get(key_name)
         if not url:
             continue
@@ -142,7 +142,7 @@ def recreate_best_fallback(key):
         print(f"兜底节点重建失败 HTTP {status}")
         return None
     from urllib.parse import urlparse, unquote
-    for key_name, kind in (("https_proxy_url", "https"), ("http_proxy_url", "http")):
+    for key_name, kind in (("http_proxy_url", "http"), ("https_proxy_url", "https")):
         url = result.get(key_name) or ""
         if not url:
             continue
