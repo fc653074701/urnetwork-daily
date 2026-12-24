@@ -99,7 +99,7 @@ def check_existing(key):
         print("无现有节点，需要抽取。")
         return None
     urls = _find_proxy_urls(clients[0])
-    for key_name, kind in (("https_proxy_url", "https"), ("http_proxy_url", "http")):
+    for key_name, kind in (("http_proxy_url", "http"), ("https_proxy_url", "https")):
         url = urls.get(key_name)
         if not url:
             continue
@@ -259,6 +259,17 @@ def full_profile(node_yaml):
     import re
     m = re.search(r'name:\s*"([^"]+)"', proxies)
     name = m.group(1) if m else "URnetwork"
+    # 可选：RELAY_PROXY_YAML 为单个中转节点配置（- name: ... 多行），
+    # 插入后 URnetwork 节点经中转拨号（dialer-proxy），解决本地直连网关不通。
+    relay = os.environ.get("RELAY_PROXY_YAML", "").strip()
+    if relay:
+        rm = re.search(r'name:\s*"?([^"\n]+)"?', relay)
+        relay_name = rm.group(1).strip() if rm else "Relay"
+        if not relay.startswith("-"):
+            relay = "- " + relay.replace("\n", "\n  ")
+        relay = "\n".join("  " + ln if ln.strip() else ln
+                          for ln in relay.splitlines())
+        proxies = proxies.rstrip() + f"\n    dialer-proxy: \"{relay_name}\"\n" + relay + "\n"
     return ("mixed-port: 7890\n"
             "allow-lan: false\n"
             "mode: rule\n"
