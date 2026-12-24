@@ -357,7 +357,7 @@ def parse_proxy_url(url, kind, fallback_token=""):
 
 
 def flclash_yaml(proxy, info):
-    name = f"URnetwork-US-{info.get('city','US')}-家宽-{info.get('isp','Clean')}"
+    name = f"🇺🇸 美国家宽 · {info.get('city','US')} · {info.get('isp','Clean')}"
     tls = "true" if proxy["kind"] == "https" else "false"
     return (f"proxies:\n"
             f"  - name: \"{name}\"\n"
