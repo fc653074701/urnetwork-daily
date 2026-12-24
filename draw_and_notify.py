@@ -262,20 +262,33 @@ def full_profile(node_yaml):
     # 可选：RELAY_PROXY_YAML 为单个中转节点配置（- name: ... 多行），
     # 插入后 URnetwork 节点经中转拨号（dialer-proxy），解决本地直连网关不通。
     relay = os.environ.get("RELAY_PROXY_YAML", "").strip()
+    relay_group = ""
     if relay:
-        rm = re.search(r'name:\s*"?([^"\n]+)"?', relay)
-        relay_name = rm.group(1).strip() if rm else "Relay"
+        names = [n.strip() for n in
+                 re.findall(r'-\s*name:\s*"?([^"\n]+)"?', relay)]
+        if not names:
+            names = ["Relay"]
         if not relay.startswith("-"):
             relay = "- " + relay.replace("\n", "\n  ")
         relay = "\n".join("  " + ln if ln.strip() else ln
                           for ln in relay.splitlines())
-        proxies = proxies.rstrip() + f"\n    dialer-proxy: \"{relay_name}\"\n" + relay + "\n"
+        if len(names) == 1:
+            dialer = names[0]
+        else:
+            dialer = "RelayAuto"
+            relay_group = ("  - name: RelayAuto\n"
+                           "    type: url-test\n"
+                           "    url: https://www.gstatic.com/generate_204\n"
+                           "    interval: 300\n"
+                           "    tolerance: 50\n"
+                           f"    proxies: {names!r}\n")
+        proxies = proxies.rstrip() + f"\n    dialer-proxy: \"{dialer}\"\n" + relay + "\n"
     return ("mixed-port: 7890\n"
             "allow-lan: false\n"
             "mode: rule\n"
             "log-level: info\n"
             "proxies:\n" + proxies + "\n"
-            "proxy-groups:\n"
+            "proxy-groups:\n" + relay_group +
             "  - name: URnetwork\n"
             "    type: select\n"
             f"    proxies: [\"{name}\", DIRECT]\n"
