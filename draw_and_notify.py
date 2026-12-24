@@ -319,7 +319,7 @@ def update_gist(node_yaml):
         return
     body = json.dumps({"files": {
         "urnetwork.yaml": {"content": full_profile(node_yaml)},
-        "urnetwork-payload.yaml": {"content": node_yaml},
+        "urnetwork-payload.yaml": {"content": node_yaml.rstrip() + "\n    dialer-proxy: \"URnetwork中转\"\n"},
     }}).encode()
     req = urllib.request.Request(
         f"https://api.github.com/gists/{gist_id}",
