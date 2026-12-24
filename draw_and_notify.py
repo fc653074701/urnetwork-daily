@@ -372,8 +372,10 @@ def main():
         update_gist(result["yaml"])
         dingtalk(node_message(
             f"✅ 干净家宽节点已抽中（第 {rounds} 轮）", info,
-            extra_lines=["- **验证**：proxy=false、hosting=false、二次 IP 不变、"
-                         "Google / x.com 通、测速正常"],
+            extra_lines=["- **验证**：proxy=false、hosting=false、mobile=false、二次 IP 不变、"
+                         "Google / x.com 通、测速正常",
+                         f"- **Scamalytics**：{info.get('_scamalytics', '已查')}",
+                         f"- **ping0 复核**：https://ping0.cc/ip/{info.get('query')}"],
             yaml_text=result["yaml"]),
             title="URnetwork 节点已抽中")
         with open("node.flclash.yaml", "w", encoding="utf-8") as f:

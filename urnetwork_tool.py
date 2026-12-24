@@ -250,7 +250,7 @@ def fetch_via(proxy, url, timeout=15):
             pass
 
 
-IP_API = "http://ip-api.com/json/?fields=status,country,regionName,city,isp,org,as,proxy,hosting,query"
+IP_API = "http://ip-api.com/json/?fields=status,country,regionName,city,isp,org,as,proxy,hosting,mobile,query"
 
 
 def exit_info(proxy):
@@ -269,7 +269,28 @@ def judge(info):
         reasons.append("proxy=true（被标记为代理）")
     if info.get("hosting"):
         reasons.append("hosting=true（机房/托管 IP）")
+    if info.get("mobile"):
+        reasons.append("mobile=true（移动运营商 IP）")
     return (not reasons), reasons
+
+
+
+def scamalytics_check(ip):
+    """查 Scamalytics 欺诈分与外部黑名单。返回 (ok, detail)。"""
+    import re
+    url = f"https://scamalytics.com/ip/{ip}"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        html = r.read().decode("utf-8", "replace")
+    m = re.search(r'"score"\s*:\s*"?(\d+)"?', html) or \
+        re.search(r'Fraud Score:\s*(\d+)', html)
+    if not m:
+        return False, "Scamalytics 页面未解析到欺诈分"
+    score = int(m.group(1))
+    blacklisted = '"is_blacklisted_external": true' in html or \
+        '"is_blacklisted_external":true' in html
+    ok = score <= 10 and not blacklisted
+    return ok, f"欺诈分 {score}（要求 ≤10），外部黑名单 {'有' if blacklisted else '全 No'}"
 
 
 def verify_node(proxy, log):
@@ -287,6 +308,15 @@ def verify_node(proxy, log):
     same = info2.get("query") == info1.get("query")
     checks.append(("二次查询出口 IP 不变", same, f"{info1.get('query')} → {info2.get('query')}"))
     if not same:
+        return {"ok": False, "info": info1, "checks": checks}
+    try:
+        sok, sdetail = scamalytics_check(info1.get("query"))
+        checks.append(("Scamalytics 欺诈分 ≤10 且黑名单全 No", sok, sdetail))
+        info1["_scamalytics"] = sdetail
+        if not sok:
+            return {"ok": False, "info": info1, "checks": checks}
+    except Exception as e:
+        checks.append(("Scamalytics 欺诈分 ≤10 且黑名单全 No", False, str(e)))
         return {"ok": False, "info": info1, "checks": checks}
     try:
         s, _, dt = fetch_via(proxy, "https://www.google.com/generate_204")
