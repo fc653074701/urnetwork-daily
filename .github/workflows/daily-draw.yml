@@ -2,11 +2,13 @@ name: URnetwork daily draw
 
 on:
   schedule:
+    # 每天北京时间 00:10（UTC 16:10 前一天）开跑，08:00 前争取有结果；
+    # 没抽中会先钉钉告知并继续，跑满约 5.8 小时自动接力下一个 job。
     - cron: "10 16 * * *"
   workflow_dispatch:
     inputs:
       attempt:
-        description: "relay job index"
+        description: "第几个接力 job（自动填，手动跑不用改）"
         required: false
         default: "1"
 
@@ -31,14 +33,16 @@ jobs:
         id: draw
         env:
           URNETWORK_API_KEY: ${{ secrets.URNETWORK_API_KEY }}
+          URNETWORK_API_KEY_2: ${{ secrets.URNETWORK_API_KEY_2 }}
+          URNETWORK_API_KEY_3: ${{ secrets.URNETWORK_API_KEY_3 }}
+          URNETWORK_API_KEY_4: ${{ secrets.URNETWORK_API_KEY_4 }}
+          URNETWORK_API_KEY_5: ${{ secrets.URNETWORK_API_KEY_5 }}
+          URNETWORK_API_KEY_6: ${{ secrets.URNETWORK_API_KEY_6 }}
           DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
           SEND_CONFIG: "1"
           MAX_ROUNDS: "999"
           MAX_MINUTES: "340"
           NOTIFY_AT_CST: "8"
-          GIST_ID: ${{ secrets.GIST_ID }}
-          GH_GIST_TOKEN: ${{ secrets.GH_GIST_TOKEN }}
-          RELAY_PROXY_YAML: ${{ secrets.RELAY_PROXY_YAML }}
         run: python draw_and_notify.py
       - name: Chain next job if not found
         if: steps.draw.outputs.status == 'notfound' && fromJSON(github.event.inputs.attempt || '1') < 3
@@ -47,4 +51,5 @@ jobs:
           ATTEMPT: ${{ github.event.inputs.attempt || '1' }}
         run: |
           NEXT=$((ATTEMPT + 1))
+          echo "未抽中，触发接力 job 第 $NEXT 个"
           gh workflow run daily-draw.yml -f attempt=$NEXT
