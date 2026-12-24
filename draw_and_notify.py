@@ -53,6 +53,16 @@ def node_message(heading, info, extra_lines=None, yaml_text=""):
         lines.append(f"- **Scamalytics**：{info['_scamalytics']}")
     if info.get("query"):
         lines.append(f"- **ping0 复核**：https://ping0.cc/ip/{info['query']}")
+        lines.append(f"- **IPPure 复核**：https://ippure.com/?ip={info['query']}")
+    # 纯净度条（按 Scamalytics 欺诈分，越低越纯净）
+    import re as _re
+    m = _re.search(r"欺诈分 (\d+)", info.get("_scamalytics", ""))
+    if m:
+        score = int(m.group(1))
+        filled = max(1, round(score / 10))
+        bar = "🟩" * (10 - filled) + "⬜" * filled
+        label = "极度纯净" if score <= 10 else ("纯净" if score <= 25 else "有风险")
+        lines += ["", f"**纯净度** {bar} 欺诈分 {score}% · {label}"]
     url = subscription_url()
     if url:
         lines += ["", f"**FlClash 固定订阅**（内容已自动更新，刷新即可）：",
