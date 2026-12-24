@@ -39,6 +39,7 @@ jobs:
           URNETWORK_API_KEY_5: ${{ secrets.URNETWORK_API_KEY_5 }}
           URNETWORK_API_KEY_6: ${{ secrets.URNETWORK_API_KEY_6 }}
           URNETWORK_API_KEY_7: ${{ secrets.URNETWORK_API_KEY_7 }}
+          URNETWORK_API_KEY_8: ${{ secrets.URNETWORK_API_KEY_8 }}
           DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
           GIST_ID: ${{ secrets.GIST_ID }}
           GH_GIST_TOKEN: ${{ secrets.GH_GIST_TOKEN }}
