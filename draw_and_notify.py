@@ -271,8 +271,8 @@ def full_profile(node_yaml):
         proxies = proxies[len("proxies:"):].strip("\n")
     # 取节点名
     import re
-    m = re.search(r'name:\s*"([^"]+)"', proxies)
-    name = m.group(1) if m else "URnetwork"
+    names_all = re.findall(r'name:\s*"([^"]+)"', proxies)
+    name = names_all[0] if names_all else "URnetwork"
     # 可选：RELAY_PROXY_YAML 为单个中转节点配置（- name: ... 多行），
     # 插入后 URnetwork 节点经中转拨号（dialer-proxy），解决本地直连网关不通。
     relay = os.environ.get("RELAY_PROXY_YAML", "").strip()
@@ -305,7 +305,7 @@ def full_profile(node_yaml):
             "proxy-groups:\n" + relay_group +
             "  - name: URnetwork\n"
             "    type: select\n"
-            f"    proxies: [\"{name}\", DIRECT]\n"
+            f"    proxies: {names_all + ['DIRECT']!r}\n"
             "rules:\n"
             "  - MATCH,URnetwork\n")
 
@@ -319,7 +319,7 @@ def update_gist(node_yaml):
         return
     body = json.dumps({"files": {
         "urnetwork.yaml": {"content": full_profile(node_yaml)},
-        "urnetwork-payload.yaml": {"content": node_yaml.rstrip() + "\n    dialer-proxy: \"URnetwork中转\"\n"},
+        "urnetwork-payload.yaml": {"content": payload_yaml(node_yaml)},
     }}).encode()
     req = urllib.request.Request(
         f"https://api.github.com/gists/{gist_id}",
@@ -332,6 +332,43 @@ def update_gist(node_yaml):
             print("订阅 Gist 更新成功", r.status)
     except Exception as e:
         print(f"订阅 Gist 更新失败：{e}")
+
+
+def payload_yaml(node_yaml):
+    """payload：每个节点都加 dialer-proxy 中转。"""
+    lines = []
+    for ln in node_yaml.rstrip().splitlines():
+        lines.append(ln)
+        if ln.strip().startswith("udp:"):
+            lines.append('    dialer-proxy: "URnetwork中转"')
+    return "\n".join(lines) + "\n"
+
+
+def merge_yamls(yamls):
+    """多个单节点 yaml 合并成一个 proxies 列表，重名加序号。"""
+    import re
+    entries, seen = [], {}
+    for y in yamls:
+        body = y.strip()
+        if body.startswith("proxies:"):
+            body = body[len("proxies:"):].strip("\n")
+        m = re.search(r'name:\s*"([^"]+)"', body)
+        if m:
+            name = m.group(1)
+            seen[name] = seen.get(name, 0) + 1
+            if seen[name] > 1:
+                body = body.replace(f'"{name}"', f'"{name} #{seen[name]}"', 1)
+        entries.append(body)
+    return "proxies:\n" + "\n".join(entries) + "\n"
+
+
+def account_keys():
+    keys = []
+    for suffix in ["", "_2", "_3", "_4", "_5", "_6"]:
+        k = os.environ.get("URNETWORK_API_KEY" + suffix, "").strip()
+        if k:
+            keys.append(k)
+    return keys
 
 
 def subscription_url():
@@ -347,55 +384,51 @@ def sub_line():
     return ""
 
 def main():
-    key = os.environ.get("URNETWORK_API_KEY", "").strip()
-    if not key:
+    keys = account_keys()
+    if not keys:
         print("缺 URNETWORK_API_KEY")
         dingtalk("【URnetwork】抽取失败：未配置 URNETWORK_API_KEY")
         return 1
-    if os.environ.get("KEEP_IF_OK", "1") == "1":
-        info = check_existing(key)
-        if info:
-            if info.get("_yaml"):
-                update_gist(info["_yaml"])
-            dingtalk(node_message("✅ 现有节点仍可用，保持不变", info,
-                                  yaml_text=info.get("_yaml", "")),
-                     title="URnetwork 现有节点可用")
-            return 0
+    print(f"共 {len(keys)} 个账号参与维护。")
     max_rounds = int(os.environ.get("MAX_ROUNDS", "999"))
     max_minutes = int(os.environ.get("MAX_MINUTES", "340"))
     start_interim_notifier()
-    result, rounds = run_until_success(key, max_rounds, max_minutes)
-    if result == "fallback":
-        fb = recreate_best_fallback(key)
-        if fb:
-            update_gist(fb[1])
-        if fb:
-            info, yaml_text = fb
-            dingtalk(node_message(
-                "⚠️ 兜底节点已建好，先将就用", info,
-                extra_lines=[
-                    f"- **检测**：proxy={str(info.get('proxy')).lower()}，"
-                    f"hosting={str(info.get('hosting')).lower()}（非干净家宽，重要账号别用）",
-                    "- 干净家宽今晚 0:10 继续自动抽"],
-                yaml_text=yaml_text),
-                title="URnetwork 兜底节点")
-        else:
-            dingtalk("【URnetwork】暂时连可用兜底节点都没建起来，今晚 0:10 继续自动抽。")
-        write_status("fallback")
-        return 0
-    if result:
-        info = result["info"]
-        update_gist(result["yaml"])
-        dingtalk(node_message(
-            f"✅ 干净家宽节点已抽中（第 {rounds} 轮）", info,
-            extra_lines=["- **验证**：proxy=false、hosting=false、mobile=false、二次 IP 不变、"
-                         "Google / x.com 通、测速正常",
-],
-            yaml_text=result["yaml"]),
-            title="URnetwork 节点已抽中")
+    deadline = time.time() + max_minutes * 60
+    collected = []  # (info, yaml)
+    for idx, key in enumerate(keys, 1):
+        print(f"===== 账号 {idx}/{len(keys)} =====")
+        global FALLBACKS
+        FALLBACKS = []
+        info = check_existing(key) if os.environ.get("KEEP_IF_OK", "1") == "1" else None
+        if info and info.get("_yaml"):
+            collected.append((info, info["_yaml"]))
+            continue
+        remaining_min = max(5, int((deadline - time.time()) / 60))
+        per_account_min = max(5, remaining_min // max(1, len(keys) - idx + 1))
+        result, rounds = run_until_success(key, max_rounds, per_account_min)
+        if result == "fallback":
+            fb = recreate_best_fallback(key)
+            if fb:
+                collected.append(fb)
+            continue
+        if result:
+            collected.append((result["info"], result["yaml"]))
+    if collected:
+        merged = merge_yamls([y for _, y in collected])
+        update_gist(merged)
+        lines = [f"## ✅ URnetwork 家宽节点（{len(collected)}/{len(keys)} 个账号可用）", ""]
+        for info, _ in collected:
+            lines.append(f"- **{info.get('city')}, {info.get('regionName')}** · {info.get('isp')}"
+                         f" · 出口 {info.get('query')}"
+                         + (f" · Scamalytics {info.get('scam_score')} 分"
+                            if info.get("scam_score") is not None else ""))
+        lines += ["", f"**固定订阅地址**（FlClash 订阅用这个，内容自动更新）：\n{subscription_url()}",
+                  "", "刷新 FlClash 配置即可看到全部节点。",
+                  "", "```yaml", merged.strip(), "```"]
+        dingtalk("\n".join(lines), title="URnetwork 节点汇总")
         with open("node.flclash.yaml", "w", encoding="utf-8") as f:
-            f.write(result["yaml"])
-        write_status("success")
+            f.write(merged)
+        write_status("success" if len(collected) == len(keys) else "fallback")
         return 0
     dingtalk("【URnetwork】本 job 已跑满时长仍未抽中，将自动触发下一个 job 继续抽，"
              "不用你操作。")
