@@ -363,7 +363,10 @@ def merge_yamls(yamls):
 
 
 FAST_COUNTRIES = [("JP", "日本", "018bab1d-602c-3952-cc71-7573a687fe34"),
-                  ("KR", "韩国", "018bab1d-7a47-a10d-1f45-a2b4e6459a4a")]
+                  ("KR", "韩国", "018bab1d-7a47-a10d-1f45-a2b4e6459a4a"),
+                  ("HK", "香港", "018bab1d-7f43-4aa4-662e-fc393d0546a6"),
+                  ("SG", "新加坡", "018bab1d-72ce-3373-16b8-99bb0c4a4fea"),
+                  ("TW", "台湾", "018bab1d-5794-57ff-bc30-f35d2b9b5df3")]
 
 def _fast_yaml(proxy, info, label):
     import re as _re
@@ -493,7 +496,7 @@ def main():
                 continue
             remaining_min = max(5, int((deadline - time.time()) / 60))
             per_account_min = max(5, remaining_min // max(1, len(keys) - idx + 1))
-            fb = draw_fast(key, per_account_min)
+            fb = draw_fast(key, min(per_account_min, 15))
             if fb:
                 collected.append(fb)
             continue
