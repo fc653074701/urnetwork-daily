@@ -317,8 +317,10 @@ def update_gist(node_yaml):
     if not gist_id or not token:
         print("未配置 GIST_ID/GH_GIST_TOKEN，跳过订阅更新")
         return
-    body = json.dumps({"files": {"urnetwork.yaml": {
-        "content": full_profile(node_yaml)}}}).encode()
+    body = json.dumps({"files": {
+        "urnetwork.yaml": {"content": full_profile(node_yaml)},
+        "urnetwork-payload.yaml": {"content": node_yaml},
+    }}).encode()
     req = urllib.request.Request(
         f"https://api.github.com/gists/{gist_id}",
         data=body, method="PATCH",
