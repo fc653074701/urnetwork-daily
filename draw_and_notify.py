@@ -73,17 +73,24 @@ def check_existing(key):
         u = urlparse(url)
         ep = {"kind": kind, "host": u.hostname, "port": u.port,
               "user": unquote(u.username or ""), "password": unquote(u.password or "")}
-        try:
-            v = tool.verify_node(ep, masked_print)
-            for name, ok, detail in v["checks"]:
-                print(f"{'✓' if ok else '✗'} {name}：{detail}")
-            if v["ok"]:
-                return v["info"]
-            print("现有节点已不干净或不可用，将重抽。")
-            return None
-        except Exception as e:
-            print(f"现有节点验证失败：{e}，将重抽。")
-            return None
+        for attempt in range(1, 4):
+            try:
+                v = tool.verify_node(ep, masked_print)
+                for name, ok, detail in v["checks"]:
+                    print(f"{'✓' if ok else '✗'} {name}：{detail}")
+                if v["ok"]:
+                    return v["info"]
+                info = v.get("info") or {}
+                if info.get("proxy") or info.get("hosting"):
+                    print("现有节点已不干净，将重抽。")
+                    return None
+                print(f"现有节点第 {attempt} 次验证未全过，稍后重试。")
+            except Exception as e:
+                print(f"现有节点第 {attempt} 次验证失败：{e}")
+            if attempt < 3:
+                time.sleep(5)
+        print("现有节点多次验证未通过，将重抽。")
+        return None
     print("现有节点无可用代理地址，将重抽。")
     return None
 
@@ -296,6 +303,7 @@ def main():
                      f"出口：{info.get('query')} / {info.get('city')}, {info.get('regionName')} / "
                      f"{info.get('isp')}（proxy={str(info.get('proxy')).lower()}, "
                      f"hosting={str(info.get('hosting')).lower()}）" + sub_line() +
+                     "\nFlClash 配置（粘贴到 proxies: 下）：\n" + yaml_text +
                      "\n干净家宽今晚 0:10 会继续自动抽。")
         else:
             dingtalk("【URnetwork】暂时连可用兜底节点都没建起来，今晚 0:10 继续自动抽。")
@@ -312,6 +320,8 @@ def main():
         update_gist(result["yaml"])
         lines.append("FlClash 固定订阅地址（内容已自动更新，刷新订阅即可）：")
         lines.append(subscription_url())
+        lines.append("FlClash 配置（粘贴到 proxies: 下）：")
+        lines.append(result["yaml"])
         dingtalk("\n".join(lines))
         with open("node.flclash.yaml", "w", encoding="utf-8") as f:
             f.write(result["yaml"])
