@@ -210,6 +210,50 @@ def write_status(status):
             f.write(f"status={status}\n")
 
 
+
+def full_profile(node_yaml):
+    """把单个节点配置包成 FlClash 可订阅的完整 profile。"""
+    proxies = node_yaml.strip()
+    if proxies.startswith("proxies:"):
+        proxies = proxies[len("proxies:"):].strip("\n")
+    # 取节点名
+    import re
+    m = re.search(r'name:\s*"([^"]+)"', proxies)
+    name = m.group(1) if m else "URnetwork"
+    return ("mixed-port: 7890\n"
+            "allow-lan: false\n"
+            "mode: rule\n"
+            "log-level: info\n"
+            "proxies:\n" + proxies + "\n"
+            "proxy-groups:\n"
+            "  - name: URnetwork\n"
+            "    type: select\n"
+            f"    proxies: [\"{name}\", DIRECT]\n"
+            "rules:\n"
+            "  - MATCH,URnetwork\n")
+
+
+def update_gist(node_yaml):
+    """更新 Secret Gist 订阅内容。需环境变量 GIST_ID、GH_GIST_TOKEN。"""
+    gist_id = os.environ.get("GIST_ID", "").strip()
+    token = os.environ.get("GH_GIST_TOKEN", "").strip()
+    if not gist_id or not token:
+        print("未配置 GIST_ID/GH_GIST_TOKEN，跳过订阅更新")
+        return
+    body = json.dumps({"files": {"urnetwork.yaml": {
+        "content": full_profile(node_yaml)}}}).encode()
+    req = urllib.request.Request(
+        f"https://api.github.com/gists/{gist_id}",
+        data=body, method="PATCH",
+        headers={"Authorization": "Bearer " + token,
+                 "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            print("订阅 Gist 更新成功", r.status)
+    except Exception as e:
+        print(f"订阅 Gist 更新失败：{e}")
+
 def main():
     key = os.environ.get("URNETWORK_API_KEY", "").strip()
     if not key:
@@ -239,6 +283,8 @@ def main():
                      "\n干净家宽今晚 0:10 会继续自动抽。")
         else:
             dingtalk("【URnetwork】暂时连可用兜底节点都没建起来，今晚 0:10 继续自动抽。")
+        if fb:
+            update_gist(fb[1])
         write_status("fallback")
         return 0
     if result:
@@ -257,6 +303,7 @@ def main():
         dingtalk("\n".join(lines))
         with open("node.flclash.yaml", "w", encoding="utf-8") as f:
             f.write(result["yaml"])
+        update_gist(result["yaml"])
         write_status("success")
         return 0
     dingtalk("【URnetwork】本 job 已跑满时长仍未抽中，将自动触发下一个 job 继续抽，"
