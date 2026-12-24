@@ -1,0 +1,47 @@
+name: URnetwork daily draw
+
+on:
+  schedule:
+    - cron: "10 16 * * *"
+  workflow_dispatch:
+    inputs:
+      attempt:
+        description: "relay job index"
+        required: false
+        default: "1"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: urnetwork-draw
+  cancel-in-progress: false
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Draw node and notify DingTalk
+        id: draw
+        env:
+          URNETWORK_API_KEY: ${{ secrets.URNETWORK_API_KEY }}
+          DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
+          SEND_CONFIG: "1"
+          MAX_ROUNDS: "999"
+          MAX_MINUTES: "340"
+          NOTIFY_AT_CST: "8"
+        run: python draw_and_notify.py
+      - name: Chain next job if not found
+        if: steps.draw.outputs.status == 'notfound' && fromJSON(github.event.inputs.attempt || '1') < 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTEMPT: ${{ github.event.inputs.attempt || '1' }}
+        run: |
+          NEXT=$((ATTEMPT + 1))
+          gh workflow run daily-draw.yml -f attempt=$NEXT
