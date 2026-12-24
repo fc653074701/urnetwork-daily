@@ -364,7 +364,7 @@ def merge_yamls(yamls):
 
 def account_keys():
     keys = []
-    for suffix in ["", "_2", "_3", "_4", "_5", "_6"]:
+    for suffix in ["", "_2", "_3", "_4", "_5", "_6", "_7"]:
         k = os.environ.get("URNETWORK_API_KEY" + suffix, "").strip()
         if k:
             keys.append(k)
